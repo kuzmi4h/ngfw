@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nftables Web Interface</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <style>
+        .rule-card {
+            margin-bottom: 10px;
+            border-left: 4px solid #0d6efd;
+        }
+        .chain-card {
+            margin-bottom: 10px;
+            border-left: 4px solid #198754;
+        }
+        .table-card {
+            margin-bottom: 20px;
+            border: 1px solid #dee2e6;
+        }
+        .handle-badge {
+            background-color: #6c757d;
+            font-size: 0.8em;
+        }
+        .action-btn {
+            margin-right: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <header class="bg-primary text-white p-3 mb-4">
+            <h1 class="mb-0">Nftables Web Interface</h1>
+            <p class="mb-0">Manage your nftables firewall rules through this web interface</p>
+        </header>
+
+        <div class="row">
+            <div class="col-md-12">
+                <div class="card mb-4">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0">Firewall Tables</h5>
+                        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addRuleModal">Add Rule</button>
+                    </div>
+                    <div class="card-body">
+                        <div id="tables-container">
+                            <p class="text-muted">Loading tables...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Rule Modal -->
+    <div class="modal fade" id="addRuleModal" tabindex="-1" aria-labelledby="addRuleModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="addRuleModalLabel">Add New Rule</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="addRuleForm">
+                        <div class="mb-3">
+                            <label for="tableSelect" class="form-label">Table</label>
+                            <select class="form-control" id="tableSelect" name="table">
+                                <option value="filter">filter</option>
+                                <option value="nat">nat</option>
+                                <option value="mangle">mangle</option>
+                                <option value="raw">raw</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label for="chainInput" class="form-label">Chain</label>
+                            <input type="text" class="form-control" id="chainInput" name="chain" value="input" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="ruleInput" class="form-label">Rule Definition</label>
+                            <input type="text" class="form-control" id="ruleInput" name="rule" placeholder="Example: ip saddr 192.168.1.0/24 tcp dport 80 accept" required>
+                            <div class="form-text">Enter the rule in nftables syntax</div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="submitRuleBtn">Add Rule</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div class="modal fade" id="deleteModal" tabindex="-1" aria-labelledby="deleteModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="deleteModalLabel">Confirm Deletion</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete this rule?</p>
+                    <p><strong>Rule:</strong> <span id="ruleToDelete"></span></p>
+                    <p><strong>Handle:</strong> <span id="handleToDelete"></span></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-danger" id="confirmDeleteBtn">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Current rule being deleted
+        let ruleToDelete = null;
+
+        // Load tables when page loads
+        document.addEventListener('DOMContentLoaded', function() {
+            loadTables();
+            
+            // Set up event listeners
+            document.getElementById('submitRuleBtn').addEventListener('click', addRule);
+            document.getElementById('confirmDeleteBtn').addEventListener('click', confirmDelete);
+        });
+
+        // Load all tables and their details
+        function loadTables() {
+            fetch('/api/tables')
+                .then(response => response.json())
+                .then(tables => {
+                    const container = document.getElementById('tables-container');
+                    
+                    if (tables.length === 0) {
+                        container.innerHTML = '<p class="text-muted">No tables found. You may need to initialize nftables.</p>';
+                        return;
+                    }
+                    
+                    container.innerHTML = '';
+                    
+                    tables.forEach(table => {
+                        const tableCard = document.createElement('div');
+                        tableCard.className = 'card table-card';
+                        
+                        tableCard.innerHTML = `
+                            <div class="card-header bg-light">
+                                <h6 class="mb-0">
+                                    <i class="fas fa-table"></i> 
+                                    Table: ${table.name} (${table.family})
+                                    <span class="badge bg-secondary float-end">Handle: ${table.handle || 'N/A'}</span>
+                                </h6>
+                            </div>
+                            <div class="card-body">
+                                <div class="chains-container" id="chains-${table.name}">
+                                    <p class="text-muted">Loading chains...</p>
+                                </div>
+                                <div class="rules-container" id="rules-${table.name}">
+                                    <p class="text-muted">Loading rules...</p>
+                                </div>
+                            </div>
+                        `;
+                        
+                        container.appendChild(tableCard);
+                        
+                        // Load chains and rules for this table
+                        loadTableDetails(table.family, table.name);
+                    });
+                })
+                .catch(error => {
+                    console.error('Error loading tables:', error);
+                    document.getElementById('tables-container').innerHTML = '<p class="text-danger">Error loading tables: ' + error.message + '</p>';
+                });
+        }
+
+        // Load details for a specific table
+        function loadTableDetails(family, tableName) {
+            fetch(`/api/table/${family}/${tableName}`)
+                .then(response => response.json())
+                .then(data => {
+                    // Load chains
+                    const chainsContainer = document.getElementById(`chains-${tableName}`);
+                    if (data.chains && data.chains.length > 0) {
+                        let chainsHtml = '<h6>Chains:</h6><div class="row">';
+                        data.chains.forEach(chain => {
+                            chainsHtml += `
+                                <div class="col-md-6 col-lg-4">
+                                    <div class="card chain-card">
+                                        <div class="card-body">
+                                            <h6 class="card-title">${chain.name}</h6>
+                                            <p class="card-text">
+                                                Type: ${chain.type || 'N/A'}<br>
+                                                Hook: ${chain.hook || 'N/A'}<br>
+                                                Priority: ${chain.prio || 'N/A'}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            `;
+                        });
+                        chainsHtml += '</div>';
+                        chainsContainer.innerHTML = chainsHtml;
+                    } else {
+                        chainsContainer.innerHTML = '<h6>Chains: None</h6>';
+                    }
+                    
+                    // Load rules
+                    const rulesContainer = document.getElementById(`rules-${tableName}`);
+                    if (data.rules && data.rules.length > 0) {
+                        let rulesHtml = '<h6 class="mt-3">Rules:</h6>';
+                        data.rules.forEach(rule => {
+                            // Format the rule expression for display
+                            let ruleText = '';
+                            if (rule.expr && Array.isArray(rule.expr)) {
+                                ruleText = formatRuleExpression(rule.expr);
+                            } else {
+                                ruleText = 'Complex rule';
+                            }
+                            
+                            rulesHtml += `
+                                <div class="card rule-card">
+                                    <div class="card-body">
+                                        <div class="d-flex justify-content-between">
+                                            <div>
+                                                <h6 class="card-title">${rule.chain || 'N/A'}</h6>
+                                                <p class="card-text">${ruleText}</p>
+                                            </div>
+                                            <div>
+                                                <span class="badge handle-badge">Handle: ${rule.handle || 'N/A'}</span>
+                                                <button class="btn btn-sm btn-outline-danger action-btn" onclick="showDeleteModal('${tableName}', ${rule.handle}, '${ruleText}')">Delete</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            `;
+                        });
+                        rulesContainer.innerHTML = rulesHtml;
+                    } else {
+                        rulesContainer.innerHTML = '<h6 class="mt-3">Rules: None</h6>';
+                    }
+                })
+                .catch(error => {
+                    console.error(`Error loading details for table ${tableName}:`, error);
+                    document.getElementById(`chains-${tableName}`).innerHTML = '<p class="text-danger">Error loading chains</p>';
+                    document.getElementById(`rules-${tableName}`).innerHTML = '<p class="text-danger">Error loading rules</p>';
+                });
+        }
+
+        // Format rule expression for display
+        function formatRuleExpression(exprs) {
+            if (!exprs || !Array.isArray(exprs)) {
+                return 'Unknown rule';
+            }
+            
+            // Simple formatting for common expressions
+            let parts = [];
+            for (const expr of exprs) {
+                if (expr.payload && expr.payload.raw) {
+                    // Handle payload expressions
+                    if (expr.payload.field === 'saddr') {
+                        parts.push(`ip saddr ${expr.payload.raw}`);
+                    } else if (expr.payload.field === 'daddr') {
+                        parts.push(`ip daddr ${expr.payload.raw}`);
+                    } else if (expr.payload.field === 'sport') {
+                        parts.push(`sport ${expr.payload.raw}`);
+                    } else if (expr.payload.field === 'dport') {
+                        parts.push(`dport ${expr.payload.raw}`);
+                    }
+                } else if (expr.match) {
+                    // Handle match expressions
+                    parts.push(`${expr.match.left?.op || ''} ${expr.match.left?.payload?.field || expr.match.left?.meta?.key || ''} ${expr.match.right}`);
+                } else if (expr.verdict) {
+                    // Handle verdict expressions
+                    parts.push(`${expr.verdict.stmt || expr.verdict.kind}`);
+                } else if (expr['numgen']) {
+                    // Handle numgen expressions
+                    parts.push(`numgen ${expr['numgen'].mode} mod ${expr['numgen'].mod}`);
+                } else {
+                    // For complex expressions, just show the operation if available
+                    parts.push(expr.op || 'expression');
+                }
+            }
+            
+            return parts.join(' ') || 'Complex rule';
+        }
+
+        // Add a new rule
+        function addRule() {
+            const formData = new FormData(document.getElementById('addRuleForm'));
+            const ruleData = {
+                table: formData.get('table'),
+                chain: formData.get('chain'),
+                rule: formData.get('rule')
+            };
+            
+            fetch('/api/add_rule', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(ruleData)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    alert('Rule added successfully!');
+                    document.getElementById('addRuleModal').querySelector('.btn-close').click(); // Close modal
+                    loadTables(); // Refresh the view
+                } else {
+                    alert('Error adding rule: ' + data.error);
+                }
+            })
+            .catch(error => {
+                console.error('Error adding rule:', error);
+                alert('Error adding rule: ' + error.message);
+            });
+        }
+
+        // Show delete confirmation modal
+        function showDeleteModal(tableName, handle, ruleText) {
+            ruleToDelete = { table: tableName, handle: handle };
+            document.getElementById('ruleToDelete').textContent = ruleText;
+            document.getElementById('handleToDelete').textContent = handle;
+            const modal = new bootstrap.Modal(document.getElementById('deleteModal'));
+            modal.show();
+        }
+
+        // Confirm and delete the rule
+        function confirmDelete() {
+            if (!ruleToDelete) return;
+            
+            const deleteData = {
+                table: ruleToDelete.table,
+                handle: ruleToDelete.handle
+            };
+            
+            fetch('/api/delete_rule', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(deleteData)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    alert('Rule deleted successfully!');
+                    document.getElementById('deleteModal').querySelector('.btn-close').click(); // Close modal
+                    loadTables(); // Refresh the view
+                } else {
+                    alert('Error deleting rule: ' + data.error);
+                }
+            })
+            .catch(error => {
+                console.error('Error deleting rule:', error);
+                alert('Error deleting rule: ' + error.message);
+            });
+        }
+    </script>
+</body>
+</html>
