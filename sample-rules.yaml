@@ -1,0 +1,115 @@
+# Sample Firewall Rules Configuration
+rules:
+  - id: "allow_internal_tcp"
+    description: "Разрешить внутренний TCP трафик"
+    action: "allow"
+    source:
+      value: "192.168.0.0/16"
+    destination:
+      value: "192.168.0.0/16"
+    protocol: "tcp"
+    source_port:
+      value: "any"
+    dest_port:
+      value: "any"
+    enabled: true
+
+  - id: "allow_internal_udp"
+    description: "Разрешить внутренний UDP трафик"
+    action: "allow"
+    source:
+      value: "192.168.0.0/16"
+    destination:
+      value: "192.168.0.0/16"
+    protocol: "udp"
+    source_port:
+      value: "any"
+    dest_port:
+      value: "any"
+    enabled: true
+
+  - id: "allow_http"
+    description: "Разрешить HTTP"
+    action: "allow"
+    source:
+      value: "any"
+    destination:
+      value: "any"
+    protocol: "tcp"
+    source_port:
+      value: "any"
+    dest_port:
+      value: "80"
+    enabled: true
+
+  - id: "allow_https"
+    description: "Разрешить HTTPS"
+    action: "allow"
+    source:
+      value: "any"
+    destination:
+      value: "any"
+    protocol: "tcp"
+    source_port:
+      value: "any"
+    dest_port:
+      value: "443"
+    enabled: true
+
+  - id: "block_onliner_domains"
+    description: "Блокировать домены onliner.by"
+    action: "deny"
+    source:
+      value: "any"
+    destination:
+      value: "any"
+    protocol: "tcp"
+    source_port:
+      value: "any"
+    dest_port:
+      value: "443"
+    application: "onliner.by"
+    enabled: true
+
+  - id: "deny_all"
+    description: "Запретить все остальное"
+    action: "deny"
+    source:
+      value: "any"
+    destination:
+      value: "any"
+    protocol: "any"
+    source_port:
+      value: "any"
+    dest_port:
+      value: "any"
+    enabled: true
+
+# NAT Configuration
+nat:
+  mappings:
+    - id: "nat_internal_to_external"
+      type: "snat"
+      description: "SNAT для внутреннего трафика"
+      source:
+        value: "192.168.0.0/16"
+      destination:
+        value: "any"
+      protocol: "any"
+      orig_port:
+        value: "any"
+      new_port:
+        value: "any"
+      orig_ip: ""
+      new_ip: "10.0.0.1"
+      enabled: true
+
+# DPI Configuration
+dpi:
+  blocked_domains:
+    - "onliner.by"
+    - "malicious-site.com"
+    - "*.bad-domain.com"
+  enabled_protocols:
+    - "http"
+    - "tls"

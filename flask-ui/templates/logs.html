@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-12">
+        <h2>Просмотр логов</h2>
+        <hr>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-md-12">
+        <div class="d-flex justify-content-between">
+            <div>
+                <button class="btn btn-outline-primary" id="refreshLogs">
+                    <i class="bi bi-arrow-clockwise"></i> Обновить
+                </button>
+                <button class="btn btn-outline-secondary" id="clearLogs">
+                    <i class="bi bi-trash"></i> Очистить фильтры
+                </button>
+            </div>
+            <div>
+                <input type="text" class="form-control d-inline-block" style="width: 300px;" id="logSearch" placeholder="Поиск по логам...">
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-md-12">
+        <div class="card">
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-2">
+                        <label for="filterAction" class="form-label">Действие</label>
+                        <select class="form-control" id="filterAction">
+                            <option value="">Все</option>
+                            <option value="allow">Разрешено</option>
+                            <option value="deny">Заблокировано</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label for="filterProtocol" class="form-label">Протокол</label>
+                        <select class="form-control" id="filterProtocol">
+                            <option value="">Все</option>
+                            <option value="tcp">TCP</option>
+                            <option value="udp">UDP</option>
+                            <option value="icmp">ICMP</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label for="filterSourceIP" class="form-label">Источник IP</label>
+                        <input type="text" class="form-control" id="filterSourceIP" placeholder="192.168.1.1">
+                    </div>
+                    <div class="col-md-3">
+                        <label for="filterDestIP" class="form-label">Назначение IP</label>
+                        <input type="text" class="form-control" id="filterDestIP" placeholder="192.168.1.1">
+                    </div>
+                    <div class="col-md-2">
+                        <label for="logLimit" class="form-label">Количество</label>
+                        <select class="form-control" id="logLimit">
+                            <option value="50">50</option>
+                            <option value="100" selected>100</option>
+                            <option value="200">200</option>
+                            <option value="500">500</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-12">
+        <div class="card">
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-striped" id="logs-table">
+                        <thead>
+                            <tr>
+                                <th>Время</th>
+                                <th>Действие</th>
+                                <th>Протокол</th>
+                                <th>Источник</th>
+                                <th>Назначение</th>
+                                <th>Порты</th>
+                                <th>Правило</th>
+                                <th>Байты</th>
+                            </tr>
+                        </thead>
+                        <tbody id="logs-tbody">
+                            <!-- Logs will be loaded via JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+                <nav aria-label="Log pagination">
+                    <ul class="pagination justify-content-center" id="logs-pagination">
+                        <!-- Pagination will be loaded via JavaScript -->
+                    </ul>
+                </nav>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentPage = 1;
+const logsPerPage = 50;
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadLogs();
+    
+    document.getElementById('refreshLogs').addEventListener('click', loadLogs);
+    document.getElementById('logSearch').addEventListener('input', loadLogs);
+    document.getElementById('filterAction').addEventListener('change', loadLogs);
+    document.getElementById('filterProtocol').addEventListener('change', loadLogs);
+    document.getElementById('filterSourceIP').addEventListener('input', loadLogs);
+    document.getElementById('filterDestIP').addEventListener('input', loadLogs);
+    document.getElementById('logLimit').addEventListener('change', loadLogs);
+});
+
+function loadLogs() {
+    const search = document.getElementById('logSearch').value;
+    const action = document.getElementById('filterAction').value;
+    const protocol = document.getElementById('filterProtocol').value;
+    const sourceIP = document.getElementById('filterSourceIP').value;
+    const destIP = document.getElementById('filterDestIP').value;
+    const limit = document.getElementById('logLimit').value;
+    
+    let url = `/api/logs?limit=${limit}`;
+    if (search) url += `&search=${encodeURIComponent(search)}`;
+    if (action) url += `&action=${action}`;
+    if (protocol) url += `&protocol=${protocol}`;
+    if (sourceIP) url += `&src_ip=${encodeURIComponent(sourceIP)}`;
+    if (destIP) url += `&dst_ip=${encodeURIComponent(destIP)}`;
+    
+    fetch(url)
+        .then(response => response.json())
+        .then(logs => {
+            const tbody = document.getElementById('logs-tbody');
+            tbody.innerHTML = '';
+            
+            logs.forEach(log => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${new Date(log.timestamp).toLocaleString('ru-RU')}</td>
+                    <td><span class="badge bg-${log.action === 'allow' ? 'success' : 'danger'}">${log.action}</span></td>
+                    <td>${log.proto}</td>
+                    <td>${log.src_ip}:${log.src_port || ''}</td>
+                    <td>${log.dst_ip}:${log.dst_port || ''}</td>
+                    <td>${log.src_port || 'N/A'} → ${log.dst_port || 'N/A'}</td>
+                    <td>${log.rule_id}</td>
+                    <td>${log.bytes || 0}</td>
+                `;
+                tbody.appendChild(row);
+            });
+        })
+        .catch(error => console.error('Error loading logs:', error));
+}
+
+function clearLogs() {
+    document.getElementById('logSearch').value = '';
+    document.getElementById('filterAction').value = '';
+    document.getElementById('filterProtocol').value = '';
+    document.getElementById('filterSourceIP').value = '';
+    document.getElementById('filterDestIP').value = '';
+    document.getElementById('logLimit').value = '100';
+    loadLogs();
+}
+</script>
+{% endblock %}

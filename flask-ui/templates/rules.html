@@ -1,0 +1,291 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-12">
+        <h2>Управление правилами</h2>
+        <hr>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-md-12">
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addRuleModal">
+            <i class="bi bi-plus-circle"></i> Добавить правило
+        </button>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-12">
+        <div class="card">
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-striped" id="rules-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Описание</th>
+                                <th>Действие</th>
+                                <th>Источник</th>
+                                <th>Назначение</th>
+                                <th>Протокол</th>
+                                <th>Порты</th>
+                                <th>Статус</th>
+                                <th>Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rules-tbody">
+                            <!-- Rules will be loaded via JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add/Edit Rule Modal -->
+<div class="modal fade" id="addRuleModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="ruleModalLabel">Добавить правило</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="ruleForm">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="ruleId" class="form-label">ID правила</label>
+                                <input type="text" class="form-control" id="ruleId" name="id" required>
+                            </div>
+                            <div class="mb-3">
+                                <label for="ruleDescription" class="form-label">Описание</label>
+                                <input type="text" class="form-control" id="ruleDescription" name="description">
+                            </div>
+                            <div class="mb-3">
+                                <label for="ruleAction" class="form-label">Действие</label>
+                                <select class="form-control" id="ruleAction" name="action" required>
+                                    <option value="allow">Разрешить</option>
+                                    <option value="deny">Запретить</option>
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label for="ruleProtocol" class="form-label">Протокол</label>
+                                <select class="form-control" id="ruleProtocol" name="protocol" required>
+                                    <option value="tcp">TCP</option>
+                                    <option value="udp">UDP</option>
+                                    <option value="icmp">ICMP</option>
+                                    <option value="any">Любой</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="ruleSource" class="form-label">Источник (IP или CIDR)</label>
+                                <input type="text" class="form-control" id="ruleSource" name="source" placeholder="192.168.1.0/24 или 192.168.1.100" required>
+                            </div>
+                            <div class="mb-3">
+                                <label for="ruleDestination" class="form-label">Назначение (IP или CIDR)</label>
+                                <input type="text" class="form-control" id="ruleDestination" name="destination" placeholder="192.168.1.0/24 или 192.168.1.100" required>
+                            </div>
+                            <div class="mb-3">
+                                <label for="ruleSourcePort" class="form-label">Порт источника</label>
+                                <input type="text" class="form-control" id="ruleSourcePort" name="source_port" placeholder="80, 80-90, any">
+                            </div>
+                            <div class="mb-3">
+                                <label for="ruleDestPort" class="form-label">Порт назначения</label>
+                                <input type="text" class="form-control" id="ruleDestPort" name="dest_port" placeholder="80, 80-90, any">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mb-3 form-check">
+                        <input type="checkbox" class="form-check-input" id="ruleEnabled" name="enabled" checked>
+                        <label class="form-check-label" for="ruleEnabled">Активно</label>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                <button type="button" class="btn btn-primary" id="saveRuleBtn">Сохранить</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentRuleId = null;
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadRules();
+    
+    document.getElementById('saveRuleBtn').addEventListener('click', saveRule);
+});
+
+function loadRules() {
+    fetch('/api/rules')
+        .then(response => response.json())
+        .then(rules => {
+            const tbody = document.getElementById('rules-tbody');
+            tbody.innerHTML = '';
+            
+            rules.forEach((rule, index) => {
+                const row = document.createElement('tr');
+                
+                // Highlight shadowed rules
+                const shadowClass = rule.shadowed_by && rule.shadowed_by.length > 0 ? 'table-warning' : '';
+                row.className = shadowClass;
+                
+                row.innerHTML = `
+                    <td>${rule.id}</td>
+                    <td>${rule.description || ''}</td>
+                    <td><span class="badge bg-${rule.action === 'allow' ? 'success' : 'danger'}">${rule.action}</span></td>
+                    <td>${rule.source.value}</td>
+                    <td>${rule.destination.value}</td>
+                    <td>${rule.protocol}</td>
+                    <td>${rule.dest_port?.value || 'any'}</td>
+                    <td>
+                        <span class="badge bg-${rule.enabled ? 'success' : 'secondary'}">
+                            ${rule.enabled ? 'Активно' : 'Неактивно'}
+                        </span>
+                    </td>
+                    <td>
+                        <button class="btn btn-sm btn-outline-primary edit-rule" data-id="${rule.id}">Изменить</button>
+                        <button class="btn btn-sm btn-outline-danger delete-rule" data-id="${rule.id}">Удалить</button>
+                    </td>
+                `;
+                
+                if (rule.shadowed_by && rule.shadowed_by.length > 0) {
+                    // Add warning about shadowed rule
+                    const warningCell = document.createElement('td');
+                    warningCell.colSpan = 9;
+                    warningCell.className = 'text-warning small';
+                    warningCell.textContent = `⚠️ Правило затенено: ${rule.shadowed_by.join(', ')}`;
+                    warningCell.style.borderTop = 'none';
+                    
+                    const warningRow = document.createElement('tr');
+                    warningRow.appendChild(warningCell);
+                    
+                    tbody.appendChild(row);
+                    tbody.appendChild(warningRow);
+                } else {
+                    tbody.appendChild(row);
+                }
+            });
+            
+            // Add event listeners for edit/delete buttons
+            document.querySelectorAll('.edit-rule').forEach(button => {
+                button.addEventListener('click', function() {
+                    editRule(this.dataset.id);
+                });
+            });
+            
+            document.querySelectorAll('.delete-rule').forEach(button => {
+                button.addEventListener('click', function() {
+                    deleteRule(this.dataset.id);
+                });
+            });
+        })
+        .catch(error => console.error('Error loading rules:', error));
+}
+
+function editRule(id) {
+    fetch(`/api/rules/${id}`)
+        .then(response => response.json())
+        .then(rule => {
+            document.getElementById('ruleId').value = rule.id;
+            document.getElementById('ruleDescription').value = rule.description || '';
+            document.getElementById('ruleAction').value = rule.action;
+            document.getElementById('ruleProtocol').value = rule.protocol;
+            document.getElementById('ruleSource').value = rule.source.value;
+            document.getElementById('ruleDestination').value = rule.destination.value;
+            document.getElementById('ruleSourcePort').value = rule.source_port?.value || '';
+            document.getElementById('ruleDestPort').value = rule.dest_port?.value || '';
+            document.getElementById('ruleEnabled').checked = rule.enabled;
+            
+            currentRuleId = id;
+            document.getElementById('ruleModalLabel').textContent = 'Изменить правило';
+            document.getElementById('addRuleModal').querySelector('.modal-header h5').textContent = 'Изменить правило';
+            document.getElementById('ruleId').readOnly = true; // Don't allow changing ID when editing
+            
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('addRuleModal')).show();
+        })
+        .catch(error => console.error('Error loading rule:', error));
+}
+
+function saveRule() {
+    const formData = new FormData(document.getElementById('ruleForm'));
+    const ruleData = Object.fromEntries(formData);
+    
+    // Convert enabled to boolean
+    ruleData.enabled = document.getElementById('ruleEnabled').checked;
+    
+    // Format source and destination as objects
+    ruleData.source = { value: ruleData.source };
+    ruleData.destination = { value: ruleData.destination };
+    
+    // Format ports if provided
+    if (ruleData.source_port) {
+        ruleData.source_port = { value: ruleData.source_port };
+    }
+    if (ruleData.dest_port) {
+        ruleData.dest_port = { value: ruleData.dest_port };
+    }
+    
+    const url = currentRuleId ? `/api/rules/${currentRuleId}` : '/api/rules';
+    const method = currentRuleId ? 'PUT' : 'POST';
+    
+    fetch(url, {
+        method: method,
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(ruleData)
+    })
+    .then(response => {
+        if (response.ok) {
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('addRuleModal')).hide();
+            loadRules();
+            resetForm();
+        } else {
+            alert('Ошибка при сохранении правила');
+        }
+    })
+    .catch(error => {
+        console.error('Error saving rule:', error);
+        alert('Ошибка при сохранении правила');
+    });
+}
+
+function deleteRule(id) {
+    if (confirm('Вы уверены, что хотите удалить это правило?')) {
+        fetch(`/api/rules/${id}`, {
+            method: 'DELETE'
+        })
+        .then(response => {
+            if (response.ok) {
+                loadRules();
+            } else {
+                alert('Ошибка при удалении правила');
+            }
+        })
+        .catch(error => {
+            console.error('Error deleting rule:', error);
+            alert('Ошибка при удалении правила');
+        });
+    }
+}
+
+function resetForm() {
+    document.getElementById('ruleForm').reset();
+    document.getElementById('ruleEnabled').checked = true;
+    document.getElementById('ruleId').readOnly = false;
+    currentRuleId = null;
+    document.getElementById('ruleModalLabel').textContent = 'Добавить правило';
+}
+</script>
+{% endblock %}
