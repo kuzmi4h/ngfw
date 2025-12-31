@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-12">
+        <h2>Панель управления</h2>
+        <hr>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-3">
+        <div class="card text-white bg-primary mb-3">
+            <div class="card-body">
+                <h5 class="card-title"><i class="bi bi-shield-check"></i> Активные правила</h5>
+                <p class="card-text" id="active-rules">0</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-white bg-success mb-3">
+            <div class="card-body">
+                <h5 class="card-title"><i class="bi bi-check-circle"></i> Разрешенные соединения</h5>
+                <p class="card-text" id="allowed-connections">0</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-white bg-danger mb-3">
+            <div class="card-body">
+                <h5 class="card-title"><i class="bi bi-x-circle"></i> Заблокированные соединения</h5>
+                <p class="card-text" id="blocked-connections">0</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-white bg-info mb-3">
+            <div class="card-body">
+                <h5 class="card-title"><i class="bi bi-globe"></i> NAT правил</h5>
+                <p class="card-text" id="nat-rules">0</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title"><i class="bi bi-bar-chart"></i> Статистика трафика</h5>
+            </div>
+            <div class="card-body">
+                <canvas id="trafficChart" width="400" height="200"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title"><i class="bi bi-clock-history"></i> Последние события</h5>
+            </div>
+            <div class="card-body">
+                <div id="recent-events">
+                    <p class="text-muted">Загрузка событий...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+// Load initial stats
+document.addEventListener('DOMContentLoaded', function() {
+    loadStats();
+    loadRecentEvents();
+    
+    // Refresh stats every 10 seconds
+    setInterval(loadStats, 10000);
+    setInterval(loadRecentEvents, 15000);
+});
+
+function loadStats() {
+    fetch('/api/stats')
+        .then(response => response.json())
+        .then(data => {
+            document.getElementById('active-rules').textContent = data.rules?.total_rules || 0;
+            document.getElementById('nat-rules').textContent = data.nat?.total_mappings || 0;
+            
+            // Update connection stats if available
+            if (data.connection) {
+                document.getElementById('allowed-connections').textContent = data.connection.state_counts?.ESTABLISHED || 0;
+            }
+        })
+        .catch(error => console.error('Error loading stats:', error));
+}
+
+function loadRecentEvents() {
+    fetch('/api/logs?limit=5')
+        .then(response => response.json())
+        .then(logs => {
+            const eventsDiv = document.getElementById('recent-events');
+            eventsDiv.innerHTML = '';
+            
+            if (logs.length === 0) {
+                eventsDiv.innerHTML = '<p class="text-muted">Нет недавних событий</p>';
+                return;
+            }
+            
+            logs.forEach(log => {
+                const logElement = document.createElement('div');
+                logElement.className = 'mb-2 p-2 border-start border-primary';
+                logElement.innerHTML = `
+                    <small class="text-muted">${new Date(log.timestamp).toLocaleString('ru-RU')}</small>
+                    <div>
+                        <span class="badge bg-${log.action === 'allow' ? 'success' : 'danger'}">${log.action}</span>
+                        ${log.src_ip}:${log.src_port} → ${log.dst_ip}:${log.dst_port}
+                    </div>
+                `;
+                eventsDiv.appendChild(logElement);
+            });
+        })
+        .catch(error => console.error('Error loading events:', error));
+}
+</script>
+{% endblock %}
